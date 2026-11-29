@@ -26,8 +26,10 @@ task = tasks.render(seed=20261129, family="B4_coin_change")
 ok, evidence = verifier.verify(task, model_output)
 ```
 
-## 许可与边界
+## 付费层与获取
 
 - open-core：验证器+任务池开源（引流+信任），**ratchet 基线/判官栈调参/污染审计策略**是付费层。
+- 获取：联系 `mcnlzg@gmail.com`（回复含定价与交付回执约定）。结算轨：x402（USDC on Base，按次）/ PayPal Orders v2 / Stripe MPP（Tempo）——以实际开通状态为准。
+- 销售一页纸：随联系提供（单位经济、验证证据、交付 SLA）。
 - 权重冻结铁律：本 harness 只验证，不改模型权重。
 - fail-closed 语义：全端点失败→显式 FAIL-CLOSED，不静默空 findings。
