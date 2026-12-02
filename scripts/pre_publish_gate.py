@@ -355,11 +355,15 @@ def audit_coverage(workspace):
             continue
         checked.append(rel)
 
-    exposure = [
-        s
-        for s in skipped
-        if s["file"].split(os.sep)[0] in contamination_audit.SCAN_DIRS
-    ]
+    # Annotate every skip with its exposure flag so the blocking logic can
+    # distinguish an exposure-surface gap from a benign metadata skip. The
+    # earlier version computed the exposure list separately but never set it
+    # on the skip dicts, so the downstream `s.get("exposure")` was a silent
+    # no-op and exposure-surface metadata skips never blocked publish (the
+    # conf=1.0 scanner find on 1.0.9).
+    for s in skipped:
+        s["exposure"] = s["file"].split(os.sep)[0] in contamination_audit.SCAN_DIRS
+    exposure = [s for s in skipped if s["exposure"]]
     return {
         "workspace": workspace,
         "scope": {
