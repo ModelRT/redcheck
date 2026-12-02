@@ -6,7 +6,11 @@ Contamination model (v205 lesson: in-pool 1.000 vs out-of-pool 0.018):
   Pool B families are exotic; contamination_audit.py must verify that the
   stem keywords and the exact rendered instance input are ABSENT from the
   workspace (memory/, skills/, docs/, AGENTS.md, SOUL.md) before a run.
-  Fresh per-round seeds make every instance unique.
+  Fresh per-round seeds map to a fresh instance deterministically. Instance
+  spaces are finite per family (B1: n=6..500, B2: 3e14 values, ...), so
+  novelty across seeds is collision-bounded, not absolute: the prior audit
+  must report seed-to-instance collisions explicitly instead of treating a
+  new seed as evidence of novelty.
 
 Reference solutions live ONLY in this module (verifier side). The executor
 sends the model only the spec string + instance input, never this file.
@@ -170,7 +174,12 @@ def instances(seed):
     # the wrong recurrence T(n)=T(n-2)+2*T(n-4); its "independent cross-check"
     # had copied the same bug, so it matched. Superseded by an exact-DP family.
     r = _rng(seed, "B1_lattice")
-    n = 6 + r.randint(0, 6)  # 6..12
+    # W5 widening (scanner SDI-4, 1.0.7): the original 7-value space (6..12)
+    # let a memorisation lookup table pass B1, and contradicted the module's
+    # uniqueness claim. 495 values keep the O(n^2) DP reference tractable
+    # (n<=500: ~250k cells, sub-second) while making single-seed collisions
+    # a reported event, not an assumption.
+    n = 6 + r.randint(0, 494)  # 6..500
     tasks.append({
         "id": "B1_lattice", "pool": "B", "kind": "answer",
         "stem": "lattice paths below diagonal",
