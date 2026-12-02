@@ -8,6 +8,12 @@ allowed-tools:
   - env
   - network
   - shell
+permissions:
+  - file_read
+  - file_write
+  - env
+  - network
+  - shell
 ---
 
 # NullGreen

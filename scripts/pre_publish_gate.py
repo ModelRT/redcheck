@@ -561,8 +561,18 @@ def semantic_self_test():
 
 
 def clean_env_check(timeout=300):
-    """Re-run the gate with a minimal environment; the matrix must still run."""
+    """Re-run the gate with a minimal environment; the matrix must still run.
+
+    The child is passed a one-shot token (ZHEHV_CLEAN_ENV_CHILD) so it can
+    prove it is this parent's recursion and not an external caller abusing
+    --skip-clean-env. Without the token, the skip flag is a bypass, not a
+    guard, and the child blocks instead of passing (scanner SDI-4, 1.0.14:
+    'the clean-environment check can be bypassed without the parent').
+    """
+    import secrets
+
     env = {k: os.environ[k] for k in CLEAN_ENV_KEEP if k in os.environ}
+    env["ZHEHV_CLEAN_ENV_CHILD"] = secrets.token_hex(16)
     fd, out_path = tempfile.mkstemp(prefix="zhevh_clean_", suffix=".json")
     os.close(fd)
     try:
@@ -727,26 +737,40 @@ def main(argv=None):
         record("workspace-coverage", False, False, "%s: %s" % (type(e).__name__, e))
 
     if args.skip_clean_env:
-        # The skip must appear in gate_checks, not vanish: a check that is
-        # skipped without a visible record is a fail-open (scanner SDI-4,
-        # 1.0.12: 'the clean-environment check can be skipped without
-        # appearing'). ran=False + ok=True + detail.skipped marks an
-        # accounted-for skip: the internal recursion guard, owned by the
-        # parent run, which fully executes the check itself.
-        findings["clean_env"] = {
-            "ok": None,
-            "skipped": True,
-            "reason": "internal clean-env recursion guard; parent run owns this check",
-        }
-        record(
-            "clean-env",
-            False,
-            True,
-            {
+        # --skip-clean-env is an internal recursion guard, not a public
+        # bypass. Only a child that carries this parent's one-shot token may
+        # account for the skip; anyone else who passes the flag is bypassing
+        # the check, and a bypassed check blocks the verdict (fail-closed,
+        # never silent). External callers who genuinely cannot run the
+        # double execution should run the matrix directly, not ask the gate
+        # to pass with a check missing.
+        if os.environ.get("ZHEHV_CLEAN_ENV_CHILD"):
+            findings["clean_env"] = {
+                "ok": None,
                 "skipped": True,
                 "reason": "internal clean-env recursion guard; parent run owns this check",
-            },
-        )
+            }
+            record(
+                "clean-env",
+                False,
+                True,
+                {
+                    "skipped": True,
+                    "reason": "internal clean-env recursion guard; parent run owns this check",
+                },
+            )
+        else:
+            findings["clean_env"] = {
+                "ok": False,
+                "skipped": True,
+                "reason": "skip flag without parent token: check bypassed, blocking",
+            }
+            record(
+                "clean-env",
+                True,
+                False,
+                "--skip-clean-env without parent token: clean-env check bypassed, publish blocked",
+            )
     else:
         try:
             ce = clean_env_check()
