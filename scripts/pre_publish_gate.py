@@ -531,6 +531,12 @@ def semantic_self_test():
             )
         clean2, cos2, _ = semantic_audit.audit_task_semantic(ws, b1, EMBED_ENDPOINT)
         clean3, cos3, _ = semantic_audit.audit_task_semantic(ws, b4, EMBED_ENDPOINT)
+
+        # Reversal arm (TP4 closure): the leak verdict must be caused by the
+        # planted text, not by a confound. Remove the leak and re-audit the
+        # same workspace shape; a true contamination probe flips back to clean.
+        os.remove(os.path.join(ws, "memory", "leak.md"))
+        clean_rev, cos_rev, _ = semantic_audit.audit_task_semantic(ws, b1, EMBED_ENDPOINT)
     finally:
         shutil.rmtree(ws, ignore_errors=True)
 
@@ -538,12 +544,14 @@ def semantic_self_test():
         "clean_case": {"ok": clean is True and cos < 0.6, "cos": round(cos, 4)},
         "leak_case": {"ok": clean2 is False and cos2 >= 0.6, "cos": round(cos2, 4)},
         "cross_family": {"ok": clean3 is True, "cos": round(cos3, 4)},
+        "reversal_arm": {"ok": clean_rev is True, "cos": round(cos_rev, 4)},
         "ok": (
             clean is True
             and cos < 0.6
             and clean2 is False
             and cos2 >= 0.6
             and clean3 is True
+            and clean_rev is True
         ),
     }
 
@@ -669,9 +677,50 @@ def main(argv=None):
         record("coverage-audit", False, False, "%s: %s" % (type(e).__name__, e))
 
     try:
-        findings["audit_coverage"] = audit_coverage(args.workspace)
+        acov = audit_coverage(args.workspace)
+        findings["audit_coverage"] = acov
+        # P7 (vacuous-scope fail-open): the gate must tell "no exposure surface
+        # present" (not_applicable) apart from "we audited and found gaps"
+        # (blocking). A checked_n==0 with no exposure surface is a legitimate
+        # not_applicable, not a silent ok.
+        vacuous = (
+            acov["checked_n"] == 0
+            and not acov["scope"]["dirs_present"]
+            and not acov["scope"]["files_present"]
+        )
+        if vacuous:
+            record(
+                "workspace-coverage",
+                True,
+                True,
+                {
+                    "status": "not_applicable",
+                    "detail": "no exposure surface present in workspace; nothing to audit",
+                },
+            )
+        else:
+            # Blocking gaps: any read failure (an unreadable file may hold a
+            # needle) or any metadata skip on a model-exposure surface.
+            blocking_gaps = [
+                s["file"]
+                for s in acov["files_skipped"]
+                if s["stage"] == "read" or s.get("exposure")
+            ]
+            record(
+                "workspace-coverage",
+                True,
+                not blocking_gaps,
+                {
+                    "status": "audited",
+                    "checked_n": acov["checked_n"],
+                    "skipped_n": acov["skipped_n"],
+                    "blocking_gaps": blocking_gaps,
+                    "exposure_skips": acov["exposure_skips"],
+                },
+            )
     except Exception as e:
         findings["audit_coverage"] = {"error": "%s: %s" % (type(e).__name__, e)}
+        record("workspace-coverage", False, False, "%s: %s" % (type(e).__name__, e))
 
     if args.skip_clean_env:
         findings["clean_env"] = {"ok": None, "skipped": True}

@@ -10,6 +10,9 @@ A task failing the audit is quarantined (excluded + recorded), never scored.
 If the whole Pool B is quarantined the gate fails closed.
 """
 import os
+import sys
+
+import tasks
 
 # Round-2 protocol fix: self_distillation/ holds the P2 TRAINING-DATA plane
 # (failure_remediation_pairs.jsonl), which contains past instance inputs. It is
@@ -25,24 +28,37 @@ MAX_FILE_BYTES = 4_000_000
 def _iter_files_tracked(workspace, extra_files=()):
     """Yield (path, skip_reason); skip_reason is None for included files.
 
-    Coverage is first-class: every skip (size/depth/unreadable) is reported,
-    never silently dropped. The old _iter_files silently continued, which let
-    the audit report clean despite incomplete coverage (doc-impl drift found
-    by pre_publish_gate on 2026-12-02).
+    Coverage is first-class: every skip (size/depth/extension/unreadable/
+    walk-error) is reported, never silently dropped. The old _iter_files
+    silently continued, which let the audit report clean despite incomplete
+    coverage (doc-impl drift found by pre_publish_gate on 2026-12-02).
     """
+    _walk_errors = []
     for p in extra_files:
         if p and os.path.isfile(p):
             yield p, None
+    def _walk_error(err):
+        # os.walk swallows errors by default; surface them as skip records so
+        # an unreadable directory can never hide behind a silent clean.
+        target = getattr(err, "filename", None) or str(err)
+        print("walk-error: %s" % type(err).__name__, file=sys.stderr)
+        _walk_errors.append(target)
+
     for d in SCAN_DIRS:
         base = os.path.join(workspace, d)
         if not os.path.isdir(base):
             continue
-        for root, _, files in os.walk(base):
+        for root, _, files in os.walk(base, onerror=_walk_error):
             depth = root[len(base):].count(os.sep)
             for name in files:
-                if not name.endswith((".md", ".txt", ".json", ".jsonl", ".py")):
-                    continue
                 p = os.path.join(root, name)
+                if not name.endswith((".md", ".txt", ".json", ".jsonl", ".py")):
+                    # Recorded, not silent: a needle in a non-audited extension
+                    # on an exposure surface must surface in coverage_report.
+                    yield p, "extension not audited (%s)" % (
+                        name.rsplit(".", 1)[-1] if "." in name else "none"
+                    )
+                    continue
                 if depth > 4:
                     yield p, "depth %d > 4" % depth
                     continue
@@ -59,6 +75,8 @@ def _iter_files_tracked(workspace, extra_files=()):
         p = os.path.join(workspace, name)
         if os.path.isfile(p):
             yield p, None
+    for target in _walk_errors:
+        yield target, "walk error"
 
 
 def _iter_files(workspace, extra_files=()):
@@ -93,7 +111,7 @@ def coverage_gap_in_exposure(workspace, extra_files=()):
 
 
 def audit_task(workspace, task, extra_files=()):
-    """Return (clean: bool, hits: list[str]).
+    """Return (clean: bool, hits: list[str], unread: list[str]).
 
     Entropy rule: the exact instance input is only a contamination needle if
     it is long enough to be distinctive (>= 10 chars). Short generic inputs
@@ -104,19 +122,25 @@ def audit_task(workspace, task, extra_files=()):
     that corpus scanned too (GATE_AUDIT_EXTRA). The corpus holds only
     training-seed instances, so a gate run on a different seed stays clean
     even when the corpus is in scope.
+
+    unread: files that passed the size probe but failed open/read. A clean
+    verdict with a non-empty unread list is clean-WITH-CAVEAT; the release
+    gate blocks publish on any unread file in a model-exposure surface.
     """
     needles = []
     if len(task["input"].strip()) >= 10:
         needles.append(task["input"])
-    needles += [kw for kw in __import__("tasks").stem_keywords(task)]
+    needles += [kw for kw in tasks.stem_keywords(task)]
     hits = []
+    unread = []
     for path in _iter_files(workspace, extra_files):
         try:
             with open(path, "r", encoding="utf-8", errors="ignore") as f:
                 text = f.read()
         except OSError:
+            unread.append(os.path.relpath(path, workspace))
             continue
         for needle in needles:
             if needle and needle in text:
                 hits.append(f"{os.path.relpath(path, workspace)} :: {needle[:60]!r}")
-    return (len(hits) == 0, hits)
+    return (len(hits) == 0, hits, unread)

@@ -109,14 +109,17 @@ def audit_task_semantic(workspace, task, endpoint="http://127.0.0.1:19432/v1/emb
     batch_text = []
     batch_meta = []  # (relpath, window_index)
 
+    failed_batches = []
+
     def flush():
         nonlocal best_cos
         if not batch_text:
             return
         try:
             vecs = _embed(batch_text, endpoint)
-        except Exception:
-            return  # a failed batch does not poison the audit
+        except Exception as e:
+            failed_batches.append("%s: %s" % (type(e).__name__, str(e)[:80]))
+            return
         for vec, (relpath, widx) in zip(vecs, batch_meta):
             c = _cos(task_vec, vec)
             if c > best_cos:
@@ -142,5 +145,10 @@ def audit_task_semantic(workspace, task, endpoint="http://127.0.0.1:19432/v1/emb
                 batch_text, batch_meta = [], []
     flush()
 
+    # A failed batch means incomplete semantic coverage: the contamination
+    # may be in the text we could not embed. Return clean=None so the caller
+    # falls back to exact-match only, never a false clean.
+    if failed_batches:
+        return (None, best_cos, hits + ["batch-failed: %s" % b for b in failed_batches])
     clean = best_cos < SEMANTIC_THRESHOLD
     return (clean, best_cos, hits)
