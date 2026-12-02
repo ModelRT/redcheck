@@ -150,15 +150,22 @@ def instances(seed):
     # R34 P-A3 (fixes F-2026-11-28-04): the original generator drew 8 random
     # integers from [2, 1e6] with NO constraint, so gcd(nums)=1 on 20/20 of a
     # 20-seed audit (~99.6% prior) and the constant predictor "1" passed
-    # A3 unconditionally - the task tested almost nothing. Now pick a
-    # non-trivial g in [2,999], make every element a multiple of g, and set
-    # nums[0]=g so gcd(nums) is exactly g (gcd(1, r2..r8)=1). The constant
-    # predictor must now guess g in [2,999] (1/998 prior). Pool A is an
-    # in-pool reference (not the Pool-B ratchet), so POOL_VERSION is NOT
-    # bumped - a bump would needlessly reset best_pool_b.
+    # A3 unconditionally - the task tested almost nothing.
+    #
+    # G1b leak fix (2026-12-02): the R34 fix set nums[0]=g so that gcd(nums) is
+    # exactly g, but that put the ANSWER (g) as the first token of the input -
+    # the held-out answer was leaked into the prompt, so "echo the first
+    # number" passed and the gcd computation was meaningless. The anchor
+    # build's physical-separation assertion (ref must not be a standalone
+    # token of the input) caught it. Now every element is g times a multiplier
+    # >= 2 whose gcd is 1 (2,3,...), so gcd(nums)=g still, but g is not a
+    # standalone token and the constant predictor must genuinely compute the
+    # gcd. Pool A is an in-pool reference (not the Pool-B ratchet), so
+    # POOL_VERSION is NOT bumped - a bump would needlessly reset best_pool_b.
     r = _rng(seed, "A3_gcd")
     g = r.randint(2, 999)
-    nums = [g] + [g * r.randint(2, 10 ** 6 // g) for _ in range(7)]
+    multipliers = [2, 3] + [r.randint(2, 10 ** 6 // g) for _ in range(6)]
+    nums = [g * a for a in multipliers]
     tasks.append({
         "id": "A3_gcd", "pool": "A", "kind": "answer",
         "stem": "gcd of list",
