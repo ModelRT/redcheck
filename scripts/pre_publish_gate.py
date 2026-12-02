@@ -727,7 +727,26 @@ def main(argv=None):
         record("workspace-coverage", False, False, "%s: %s" % (type(e).__name__, e))
 
     if args.skip_clean_env:
-        findings["clean_env"] = {"ok": None, "skipped": True}
+        # The skip must appear in gate_checks, not vanish: a check that is
+        # skipped without a visible record is a fail-open (scanner SDI-4,
+        # 1.0.12: 'the clean-environment check can be skipped without
+        # appearing'). ran=False + ok=True + detail.skipped marks an
+        # accounted-for skip: the internal recursion guard, owned by the
+        # parent run, which fully executes the check itself.
+        findings["clean_env"] = {
+            "ok": None,
+            "skipped": True,
+            "reason": "internal clean-env recursion guard; parent run owns this check",
+        }
+        record(
+            "clean-env",
+            False,
+            True,
+            {
+                "skipped": True,
+                "reason": "internal clean-env recursion guard; parent run owns this check",
+            },
+        )
     else:
         try:
             ce = clean_env_check()
@@ -740,8 +759,16 @@ def main(argv=None):
             }
             record("clean-env", False, False, findings["clean_env"]["error"])
 
+    def _blocking(c):
+        # A check blocks when it ran and failed, or when it did not run and
+        # the skip is not an accounted-for recursion guard.
+        if c["ran"]:
+            return not c["ok"]
+        detail = c.get("detail")
+        return not (isinstance(detail, dict) and detail.get("skipped") is True)
+
     findings["ok"] = (
-        all(c["ran"] and c["ok"] for c in findings["gate_checks"])
+        not any(_blocking(c) for c in findings["gate_checks"])
         and findings["mutant_rejection_rate"] == 1.0
     )
 

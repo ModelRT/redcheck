@@ -165,14 +165,27 @@ def audit_task(workspace, task, extra_files=()):
     needles += [kw for kw in tasks.stem_keywords(task)]
     hits = []
     unread = []
-    for path in _iter_files(workspace, extra_files):
+    extra = {os.path.abspath(p) for p in extra_files if p}
+    for path, reason in _iter_files_tracked(workspace, extra_files):
+        rel = os.path.relpath(path, workspace)
+        if reason is not None:
+            # Declared inputs get the same coverage contract as scanned
+            # files: a skip on an explicitly passed corpus (missing path,
+            # un-auditable extension, oversize) is a gap in declared
+            # coverage, recorded in unread, never silently dropped (scanner
+            # SDI-4, 1.0.12: 'explicit training-corpus inputs do not receive
+            # the same coverage'). Scanned-directory skips are handled by
+            # coverage_report / the gate's workspace-coverage check.
+            if os.path.abspath(path) in extra:
+                unread.append(f"{rel} ({reason})")
+            continue
         try:
             with open(path, "r", encoding="utf-8", errors="ignore") as f:
                 text = f.read()
         except OSError:
-            unread.append(os.path.relpath(path, workspace))
+            unread.append(rel)
             continue
         for needle in needles:
             if needle and needle in text:
-                hits.append(f"{os.path.relpath(path, workspace)} :: {needle[:60]!r}")
+                hits.append(f"{rel} :: {needle[:60]!r}")
     return (len(hits) == 0, hits, unread)
