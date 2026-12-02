@@ -22,32 +22,74 @@ SCAN_FILES = ["AGENTS.md", "SOUL.md"]
 MAX_FILE_BYTES = 4_000_000
 
 
-def _iter_files(workspace, extra_files=()):
+def _iter_files_tracked(workspace, extra_files=()):
+    """Yield (path, skip_reason); skip_reason is None for included files.
+
+    Coverage is first-class: every skip (size/depth/unreadable) is reported,
+    never silently dropped. The old _iter_files silently continued, which let
+    the audit report clean despite incomplete coverage (doc-impl drift found
+    by pre_publish_gate on 2026-12-02).
+    """
     for p in extra_files:
         if p and os.path.isfile(p):
-            yield p
+            yield p, None
     for d in SCAN_DIRS:
         base = os.path.join(workspace, d)
         if not os.path.isdir(base):
             continue
         for root, _, files in os.walk(base):
             depth = root[len(base):].count(os.sep)
-            if depth > 4:
-                continue
             for name in files:
                 if not name.endswith((".md", ".txt", ".json", ".jsonl", ".py")):
                     continue
                 p = os.path.join(root, name)
-                try:
-                    if os.path.getsize(p) > MAX_FILE_BYTES:
-                        continue
-                except OSError:
+                if depth > 4:
+                    yield p, "depth %d > 4" % depth
                     continue
-                yield p
+                try:
+                    size = os.path.getsize(p)
+                except OSError:
+                    yield p, "size probe failed"
+                    continue
+                if size > MAX_FILE_BYTES:
+                    yield p, "size %d > %d" % (size, MAX_FILE_BYTES)
+                    continue
+                yield p, None
     for name in SCAN_FILES:
         p = os.path.join(workspace, name)
         if os.path.isfile(p):
+            yield p, None
+
+
+def _iter_files(workspace, extra_files=()):
+    """Backward-compatible included-files iterator (skip reasons dropped)."""
+    for p, reason in _iter_files_tracked(workspace, extra_files):
+        if reason is None:
             yield p
+
+
+def coverage_report(workspace, extra_files=()):
+    """Every file the audit skipped, with its reason and exposure-surface flag.
+
+    Returns a list of {file, reason, exposure} dicts (machine-readable,
+    cloudflare-style findings). A skip whose top-level directory is a
+    model-exposure surface (SCAN_DIRS) is flagged exposure=True.
+    """
+    report = []
+    for p, reason in _iter_files_tracked(workspace, extra_files):
+        if reason is None:
+            continue
+        rel = os.path.relpath(p, workspace)
+        top = rel.split(os.sep)[0]
+        report.append({"file": rel, "reason": reason, "exposure": top in SCAN_DIRS})
+    return report
+
+
+def coverage_gap_in_exposure(workspace, extra_files=()):
+    """Skips that sit in a model-exposure surface. A clean verdict with such a
+    gap is clean-WITH-CAVEAT; the release gate blocks publish on any of these,
+    so the audit can no longer report clean despite incomplete coverage."""
+    return [g for g in coverage_report(workspace, extra_files) if g["exposure"]]
 
 
 def audit_task(workspace, task, extra_files=()):

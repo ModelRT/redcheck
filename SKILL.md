@@ -1,12 +1,13 @@
 ---
-name: zhihe-eval-harness
-description: "External-correctness gate + judge stack + contamination audit for self-improving agent loops. Deterministic verifier (exact-match only, no LLM judge), locked-protocol task registry (Pool A classic / Pool B exotic with contamination gate), distribution-level prior audit (100 seeds x 6 families). Machine-readable cloudflare-style findings for CI/billing/insurance inputs. Ratchet baselines, judge-stack tuning, and contamination-audit policy are the paid layer."
+name: nullgreen
+description: "Publish gate that reports a rejection rate instead of a pass rate. Deterministic exact-match verifier (no LLM judge), locked-protocol task registry, mutation matrix with oracle positive controls, per-family negative controls for code and answer tasks, a coverage meta-audit that lists every skipped file and every read failure, and semantic contamination probes with reversal arms. Use when publishing or reviewing an AI skill, before trusting a green check, or when a gate feels too easy to pass. Not a runtime guardrail; it grades the harness, not an agent's live tool calls."
 ---
 
-# Zhihe Eval Harness
+# NullGreen
 
-External-correctness gate for self-improving agent loops — productize the
-**judge that verifies the loop**, not another agent.
+A green you cannot disprove is a null green. NullGreen is the external-correctness
+gate for self-improving agent loops — productize the **judge that verifies the
+loop**, not another agent, and make the judge prove it is able to say no.
 
 ## Components
 
