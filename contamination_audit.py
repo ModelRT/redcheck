@@ -35,8 +35,32 @@ def _iter_files_tracked(workspace, extra_files=()):
     """
     _walk_errors = []
     for p in extra_files:
-        if p and os.path.isfile(p):
-            yield p, None
+        # Explicit inputs obey the same completeness contract as scanned
+        # files: an un-auditable extension or an oversize corpus is a
+        # recorded gap, never a silent omission (scanner SDI-1, 1.0.8).
+        if not p:
+            continue
+        if not os.path.isfile(p):
+            # A declared corpus path that does not exist is a recorded gap,
+            # not a silent omission: a typo'd or moved training corpus must
+            # surface in coverage_report instead of vanishing (scanner SDI-1,
+            # 1.0.8: "explicit audit inputs can be silently omitted").
+            yield p, "declared path missing"
+            continue
+        if not p.endswith((".md", ".txt", ".json", ".jsonl", ".py")):
+            yield p, "extension not audited (%s)" % (
+                p.rsplit(".", 1)[-1] if "." in p else "none"
+            )
+            continue
+        try:
+            size = os.path.getsize(p)
+        except OSError:
+            yield p, "size probe failed"
+            continue
+        if size > MAX_FILE_BYTES:
+            yield p, "size %d > %d" % (size, MAX_FILE_BYTES)
+            continue
+        yield p, None
     def _walk_error(err):
         # os.walk swallows errors by default; surface them as skip records so
         # an unreadable directory can never hide behind a silent clean.
