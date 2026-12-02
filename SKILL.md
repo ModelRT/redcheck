@@ -1,5 +1,5 @@
 ---
-name: nullgreen
+name: redcheck
 description: "Publish gate that reports a rejection rate instead of a pass rate. Deterministic exact-match verifier (no LLM judge), locked-protocol task registry, mutation matrix with oracle positive controls, per-family negative controls for code and answer tasks, a coverage meta-audit that lists every skipped file and every read failure, and semantic contamination probes with reversal arms. Use when publishing or reviewing an AI skill, before trusting a green check, or when a gate feels too easy to pass. Not a runtime guardrail; it grades the harness, not an agent's live tool calls."
 allowed-tools:
   - exec
@@ -16,9 +16,9 @@ permissions:
   - shell
 ---
 
-# NullGreen
+# RedCheck
 
-A green you cannot disprove is a null green. NullGreen is the external-correctness
+A red that cannot be triggered is a false red. RedCheck is the external-correctness
 gate for self-improving agent loops — productize the **judge that verifies the
 loop**, not another agent, and make the judge prove it is able to say no.
 

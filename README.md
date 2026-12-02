@@ -1,4 +1,4 @@
-# NullGreen — 外部正确性门 + 判官栈 + 污染审计（open-core）
+# RedCheck（红检）— 外部正确性门 + 判官栈 + 污染审计（open-core）
 
 把"被外部验证的自改进闭环"本身产品化。这不是又一个 agent，而是**验证 agent 的判官**。
 
