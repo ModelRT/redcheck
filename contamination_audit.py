@@ -3,8 +3,16 @@
 Before any run, every Pool B task must be verified ABSENT from the system:
   1. its exact rendered instance input (the fresh-seed numbers), and
   2. its distinctive stem keywords,
-must not appear anywhere in the workspace's cognition-bearing text:
-memory/, skills/, docs/, AGENTS.md, SOUL.md, rsi/, self_distillation/.
+must not appear anywhere in the workspace's current model-exposure text:
+memory/, skills/, docs/, rsi/, extracted_skills/, self_improvement/, and the
+top-level AGENTS.md / SOUL.md (the SCAN_DIRS / SCAN_FILES contract below).
+
+Conditional scope: self_distillation/ holds the P2 TRAINING-DATA plane
+(past instance inputs) and is NOT in any current model's context, so the
+default scan excludes it. A model TRAINED on that corpus is a different
+exposure: its audit must pass the corpus through extra_files, and the
+missing-file / un-auditable-extension / oversize rules apply to it the same
+way as to scanned directories.
 
 A task failing the audit is quarantined (excluded + recorded), never scored.
 If the whole Pool B is quarantined the gate fails closed.
