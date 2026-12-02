@@ -560,19 +560,53 @@ def semantic_self_test():
     }
 
 
+def _parent_is_gate(parent_pid):
+    """True if parent_pid is alive and its command line is this gate script.
+
+    A token alone is a convention, not authentication: any caller can set
+    ZHEHV_CLEAN_ENV_CHILD. The child therefore verifies the token's parent
+    PID actually exists AND that the parent's command line is pre_publish_
+    gate.py itself. A forger's PID is not the gate (blocked); a real gate
+    parent has already executed the check fully, so the skip is a no-op
+    (scanner SDI-4, 1.0.15: 'the supposedly parent-authenticated recursion
+    guard accepts a token whose value is never checked').
+    """
+    try:
+        pid = int(str(parent_pid).strip())
+        if pid <= 1:
+            return False
+        if os.name == "nt":
+            q = (
+                "Get-CimInstance Win32_Process -Filter "
+                "'ProcessId=%d' | Select-Object -ExpandProperty CommandLine"
+                % pid
+            )
+            p = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", q],
+                capture_output=True, text=True, timeout=30,
+            )
+            cmd = p.stdout or ""
+        else:
+            with open("/proc/%d/cmdline" % pid, "rb") as f:
+                cmd = f.read().decode("utf-8", errors="replace")
+        return "pre_publish_gate" in cmd
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return False
+
+
 def clean_env_check(timeout=300):
     """Re-run the gate with a minimal environment; the matrix must still run.
 
-    The child is passed a one-shot token (ZHEHV_CLEAN_ENV_CHILD) so it can
-    prove it is this parent's recursion and not an external caller abusing
-    --skip-clean-env. Without the token, the skip flag is a bypass, not a
-    guard, and the child blocks instead of passing (scanner SDI-4, 1.0.14:
-    'the clean-environment check can be bypassed without the parent').
+    The child receives a one-shot token plus this parent's PID
+    (ZHEHV_CLEAN_ENV_CHILD=token:pid). The child authenticates the skip by
+    verifying the parent is alive and is this gate script, not by trusting
+    the token's existence. Without a valid parent, the skip flag is a
+    bypass, not a guard, and the child blocks instead of passing.
     """
     import secrets
 
     env = {k: os.environ[k] for k in CLEAN_ENV_KEEP if k in os.environ}
-    env["ZHEHV_CLEAN_ENV_CHILD"] = secrets.token_hex(16)
+    env["ZHEHV_CLEAN_ENV_CHILD"] = "%s:%d" % (secrets.token_hex(16), os.getpid())
     fd, out_path = tempfile.mkstemp(prefix="zhevh_clean_", suffix=".json")
     os.close(fd)
     try:
@@ -744,11 +778,17 @@ def main(argv=None):
         # never silent). External callers who genuinely cannot run the
         # double execution should run the matrix directly, not ask the gate
         # to pass with a check missing.
-        if os.environ.get("ZHEHV_CLEAN_ENV_CHILD"):
+        # Authenticate the skip: the token's parent PID must be alive and
+        # must be running this gate script. Existence alone is not enough
+        # (any caller can set the variable); a dead or foreign parent means
+        # an external bypass attempt and blocks the verdict.
+        token = os.environ.get("ZHEHV_CLEAN_ENV_CHILD", "")
+        parent_pid = token.rsplit(":", 1)[-1] if ":" in token else ""
+        if _parent_is_gate(parent_pid):
             findings["clean_env"] = {
                 "ok": None,
                 "skipped": True,
-                "reason": "internal clean-env recursion guard; parent run owns this check",
+                "reason": "internal clean-env recursion guard; parent %s authenticated" % parent_pid,
             }
             record(
                 "clean-env",
@@ -756,20 +796,20 @@ def main(argv=None):
                 True,
                 {
                     "skipped": True,
-                    "reason": "internal clean-env recursion guard; parent run owns this check",
+                    "reason": "internal clean-env recursion guard; parent %s authenticated" % parent_pid,
                 },
             )
         else:
             findings["clean_env"] = {
                 "ok": False,
                 "skipped": True,
-                "reason": "skip flag without parent token: check bypassed, blocking",
+                "reason": "skip flag without an authenticated gate parent: check bypassed, blocking",
             }
             record(
                 "clean-env",
                 True,
                 False,
-                "--skip-clean-env without parent token: clean-env check bypassed, publish blocked",
+                "--skip-clean-env without an authenticated gate parent: clean-env check bypassed, publish blocked",
             )
     else:
         try:
